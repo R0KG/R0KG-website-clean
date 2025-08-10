@@ -1,0 +1,127 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Log Slicer</title>
+    <link rel="stylesheet" href="https://unpkg.com/@picocss/pico@2.0.0-rc1/css/pico.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.css" />
+    <style>
+      main {
+        max-width: 1100px;
+        margin: 2rem auto;
+      }
+      #out {
+        white-space: pre-wrap;
+        background: #0b1020;
+        color: #e6edf3;
+        border-radius: 8px;
+        padding: 12px;
+        max-height: 60vh;
+        overflow: auto;
+      }
+      .grid {
+        align-items: end;
+      }
+      .CodeMirror {
+        border: 1px solid #e3e3e3;
+        border-radius: 8px;
+        height: 120px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Log Slicer</h1>
+      <p>Open a .log file and filter with a predicate. Dark log view with export.</p>
+
+      <div class="grid">
+        <div>
+          <label for="file">Log File</label>
+          <input id="file" type="file" accept=".log,.txt" />
+        </div>
+        <div>
+          <label for="limit">Limit</label>
+          <input id="limit" type="number" value="500" min="1" />
+        </div>
+      </div>
+
+      <label>Filter (line => boolean)</label>
+      <textarea id="filter" style="display: none">line => line.includes('ERROR')</textarea>
+      <div id="editor"></div>
+
+      <div style="display: flex; gap: 0.5rem; justify-content: flex-end">
+        <button id="apply" class="secondary">Apply</button>
+        <button id="clear" class="contrast">Clear</button>
+        <button id="export">Export</button>
+      </div>
+
+      <article>
+        <div id="out"></div>
+      </article>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/javascript/javascript.min.js"></script>
+    <script>
+      let lines = []
+      const elFile = document.getElementById('file')
+      const elClear = document.getElementById('clear')
+      const elFilter = document.getElementById('filter')
+      const elLimit = document.getElementById('limit')
+      const elOut = document.getElementById('out')
+      const editor = CodeMirror(document.getElementById('editor'), {
+        value: elFilter.value,
+        mode: 'javascript',
+        lineNumbers: true,
+      })
+
+      elFile.addEventListener('change', async () => {
+        const file = elFile.files && elFile.files[0]
+        if (!file) return
+        const text = await file.text()
+        lines = text.split(/\r?\n/)
+        elOut.textContent = lines.slice(0, 300).join('\n')
+      })
+
+      elClear.addEventListener('click', () => {
+        lines = []
+        elFile.value = ''
+        elOut.textContent = ''
+      })
+
+      document.getElementById('apply').addEventListener('click', () => {
+        if (!lines.length) return
+        let pred = (line) => true
+        try {
+          pred = eval('(' + editor.getValue() + ')')
+        } catch (e) {
+          alert('Invalid filter')
+          return
+        }
+        const limit = Math.max(1, Number(elLimit.value) || 500)
+        const result = []
+        for (const line of lines) {
+          if (pred(line)) {
+            result.push(line)
+            if (result.length >= limit) break
+          }
+        }
+        elOut.textContent = result.join('\n')
+        window.__last = result
+      })
+
+      document.getElementById('export').addEventListener('click', () => {
+        const result = window.__last || []
+        if (!result.length) return
+        const blob = new Blob([result.join('\n')], { type: 'text/plain;charset=utf-8;' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = 'slice.log'
+        a.click()
+        URL.revokeObjectURL(url)
+      })
+    </script>
+  </body>
+</html>

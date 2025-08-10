@@ -1,0 +1,210 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Markdown Kanban</title>
+    <link rel="stylesheet" href="https://unpkg.com/@picocss/pico@2.0.0-rc1/css/pico.min.css" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@shopify/draggable@1.0.0-beta.12/lib/draggable.bundle.js"
+    />
+    <style>
+      main {
+        max-width: 1100px;
+        margin: 2rem auto;
+      }
+      .cols {
+        display: flex;
+        gap: 1rem;
+        align-items: flex-start;
+      }
+      .col {
+        width: 320px;
+        background: #fafafa;
+        border: 1px solid #eee;
+        border-radius: 8px;
+        padding: 8px;
+      }
+      .card {
+        background: white;
+        border: 1px solid #eee;
+        border-radius: 6px;
+        padding: 8px;
+        margin: 8px 0;
+        cursor: grab;
+      }
+      textarea {
+        width: 100%;
+        height: 160px;
+      }
+      .actions {
+        display: flex;
+        gap: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Markdown Kanban</h1>
+      <p>Simple three-column kanban. Export/import Markdown with frontmatter.</p>
+      <div class="actions" style="justify-content: flex-end">
+        <button id="export" class="secondary">Export Markdown</button>
+        <input id="file" type="file" accept=".md,text/markdown" />
+      </div>
+      <div class="cols">
+        <div class="col">
+          <h3>Todo</h3>
+          <div id="todo"></div>
+          <textarea id="new-todo" placeholder="Title :: description"></textarea>
+          <button data-col="todo" class="add">Add</button>
+        </div>
+        <div class="col">
+          <h3>Doing</h3>
+          <div id="doing"></div>
+          <textarea id="new-doing" placeholder="Title :: description"></textarea>
+          <button data-col="doing" class="add">Add</button>
+        </div>
+        <div class="col">
+          <h3>Done</h3>
+          <div id="done"></div>
+          <textarea id="new-done" placeholder="Title :: description"></textarea>
+          <button data-col="done" class="add">Add</button>
+        </div>
+      </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+    <script>
+      const state = JSON.parse(localStorage.getItem('kanban') || '{"todo":[],"doing":[],"done":[]}')
+
+      function render() {
+        for (const col of ['todo', 'doing', 'done']) {
+          const el = document.getElementById(col)
+          el.innerHTML = ''
+          for (const card of state[col]) {
+            const div = document.createElement('div')
+            div.className = 'card'
+            div.innerHTML = `<strong>${card.title}</strong><div>${card.desc}</div>
+              <div class="actions">
+                <button data-col="${col}" data-title="${card.title}" class="left">◀</button>
+                <button data-col="${col}" data-title="${card.title}" class="right">▶</button>
+                <button data-col="${col}" data-title="${card.title}" class="del">🗑</button>
+              </div>`
+            el.appendChild(div)
+          }
+        }
+        localStorage.setItem('kanban', JSON.stringify(state))
+      }
+
+      function add(col, raw) {
+        const [title, desc = ''] = raw.split('::').map((s) => s.trim())
+        if (!title) return
+        state[col].push({ title, desc })
+        render()
+      }
+
+      document.querySelectorAll('.add').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const col = btn.dataset.col
+          const ta = document.getElementById(`new-${col}`)
+          add(col, ta.value)
+          ta.value = ''
+        })
+      })
+
+      document.body.addEventListener('click', (e) => {
+        const t = e.target
+        if (!(t instanceof HTMLElement)) return
+        if (t.classList.contains('del')) {
+          const col = t.dataset.col,
+            title = t.dataset.title
+          state[col] = state[col].filter((c) => c.title !== title)
+          render()
+        }
+        if (t.classList.contains('left') || t.classList.contains('right')) {
+          const col = t.dataset.col,
+            title = t.dataset.title
+          const idx = state[col].findIndex((c) => c.title === title)
+          if (idx === -1) return
+          const [card] = state[col].splice(idx, 1)
+          const order = ['todo', 'doing', 'done']
+          let pos = order.indexOf(col)
+          pos += t.classList.contains('left') ? -1 : 1
+          pos = Math.max(0, Math.min(order.length - 1, pos))
+          state[order[pos]].push(card)
+          render()
+        }
+      })
+
+      document.getElementById('export').addEventListener('click', () => {
+        const md =
+          `---\nkanban: true\n---\n\n` +
+          ['todo', 'doing', 'done']
+            .map(
+              (col) =>
+                `## ${col[0].toUpperCase() + col.slice(1)}\n\n` +
+                state[col].map((c) => `- **${c.title}**: ${c.desc}`).join('\n'),
+            )
+            .join('\n\n')
+        const blob = new Blob([md], { type: 'text/markdown;charset=utf-8;' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = 'kanban.md'
+        a.click()
+        URL.revokeObjectURL(url)
+      })
+
+      document.getElementById('file').addEventListener('change', async (e) => {
+        const f = e.target.files && e.target.files[0]
+        if (!f) return
+        const text = await f.text()
+        const blocks = text.split(/\n## /)
+        const obj = { todo: [], doing: [], done: [] }
+        for (const b of blocks) {
+          const head = b.split('\n')[0].trim().toLowerCase()
+          const items = b.split('\n').slice(1).filter(Boolean)
+          const key = head.startsWith('todo')
+            ? 'todo'
+            : head.startsWith('doing')
+              ? 'doing'
+              : head.startsWith('done')
+                ? 'done'
+                : null
+          if (!key) continue
+          obj[key] = items.map((line) => {
+            const m = line.match(/^[-*]\s+\*\*(.+?)\*\*:\s*(.*)$/)
+            return m ? { title: m[1], desc: m[2] } : { title: line.replace(/^[-*]\s+/, ''), desc: '' }
+          })
+        }
+        state.todo = obj.todo
+        state.doing = obj.doing
+        state.done = obj.done
+        render()
+      })
+
+      // Enable drag-and-drop between columns
+      ;['todo', 'doing', 'done'].forEach((colId) => {
+        new Sortable(document.getElementById(colId), {
+          group: 'kanban',
+          animation: 150,
+          onEnd: (evt) => {
+            const from = evt.from.id
+            const to = evt.to.id
+            const title = evt.item.querySelector('strong')?.textContent
+            if (!title || from === to) return
+            const idx = state[from].findIndex((c) => c.title === title)
+            if (idx !== -1) {
+              const [card] = state[from].splice(idx, 1)
+              state[to].splice(evt.newIndex, 0, card)
+              render()
+            }
+          },
+        })
+      })
+
+      render()
+    </script>
+  </body>
+</html>

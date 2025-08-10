@@ -1,0 +1,167 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSV Wrangler</title>
+    <link rel="stylesheet" href="https://unpkg.com/@picocss/pico@2.0.0-rc1/css/pico.min.css" />
+    <link href="https://unpkg.com/tabulator-tables@5.6.2/dist/css/tabulator.min.css" rel="stylesheet" />
+    <style>
+      main {
+        max-width: 1200px;
+        margin: 2rem auto;
+      }
+      .controls {
+        display: flex;
+        gap: 1rem;
+        flex-wrap: wrap;
+        align-items: flex-end;
+      }
+      #grid {
+        height: 60vh;
+      }
+      textarea {
+        min-width: 420px;
+      }
+      footer {
+        display: flex;
+        gap: 0.5rem;
+        justify-content: flex-end;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>CSV Wrangler</h1>
+      <p>Load a CSV, filter rows, pick columns, sort/paginate, and export.</p>
+
+      <div class="grid">
+        <div>
+          <label for="file">CSV File</label>
+          <input id="file" type="file" accept=".csv,text/csv" />
+        </div>
+        <div>
+          <label for="select">Select columns</label>
+          <input id="select" type="text" placeholder="colA,colB" />
+        </div>
+      </div>
+
+      <div class="controls">
+        <label style="flex: 1 1 480px">
+          Filter predicate (row => boolean)
+          <textarea id="filter" rows="3">row => true</textarea>
+        </label>
+        <button id="apply" class="secondary">Apply</button>
+        <button id="clear" class="contrast">Clear</button>
+      </div>
+
+      <article>
+        <div id="grid"></div>
+      </article>
+
+      <footer>
+        <button id="exportCsv">Export CSV</button>
+        <button id="exportJson">Export JSON</button>
+      </footer>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <script src="https://unpkg.com/tabulator-tables@5.6.2/dist/js/tabulator.min.js"></script>
+    <script>
+      let original = []
+      let table = null
+
+      function buildTable(rows) {
+        const columns = rows.length ? Object.keys(rows[0]).map((k) => ({ title: k, field: k, headerFilter: true })) : []
+        if (table) {
+          table.setColumns(columns)
+          table.setData(rows)
+          return
+        }
+        table = new Tabulator('#grid', {
+          data: rows,
+          columns,
+          layout: 'fitDataStretch',
+          height: '60vh',
+          pagination: true,
+          paginationSize: 25,
+          movableColumns: true,
+          placeholder: 'No data loaded',
+          clipboard: true,
+        })
+      }
+
+      const elFile = document.getElementById('file')
+      const elFilter = document.getElementById('filter')
+      const elSelect = document.getElementById('select')
+
+      elFile.addEventListener('change', () => {
+        const file = elFile.files && elFile.files[0]
+        if (!file) return
+        Papa.parse(file, {
+          header: true,
+          dynamicTyping: true,
+          skipEmptyLines: true,
+          complete: (res) => {
+            original = res.data
+            buildTable(original)
+          },
+        })
+      })
+
+      document.getElementById('clear').addEventListener('click', () => {
+        original = []
+        elFile.value = ''
+        buildTable([])
+      })
+
+      document.getElementById('apply').addEventListener('click', () => {
+        if (!original.length) return
+        let pred = (row) => true
+        try {
+          pred = eval('(' + elFilter.value + ')')
+        } catch (e) {
+          alert('Invalid filter')
+          return
+        }
+        const selected = elSelect.value.trim() ? elSelect.value.split(',').map((s) => s.trim()) : null
+        const rows = []
+        for (const row of original) {
+          if (!pred(row)) continue
+          if (!selected) {
+            rows.push(row)
+            continue
+          }
+          const r = {}
+          for (const k of selected) r[k] = row[k]
+          rows.push(r)
+        }
+        buildTable(rows)
+        window.__last = rows
+      })
+
+      function download(filename, text, mime) {
+        const blob = new Blob([text], { type: mime })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = filename
+        a.click()
+        URL.revokeObjectURL(url)
+      }
+
+      document.getElementById('exportCsv').addEventListener('click', () => {
+        const rows = window.__last || original || []
+        if (!rows.length) return
+        const csv = Papa.unparse(rows)
+        download('result.csv', csv, 'text/csv;charset=utf-8;')
+      })
+
+      document.getElementById('exportJson').addEventListener('click', () => {
+        const rows = window.__last || original || []
+        if (!rows.length) return
+        download('result.json', JSON.stringify(rows, null, 2), 'application/json')
+      })
+    </script>
+  </body>
+</html>
